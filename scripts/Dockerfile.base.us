@@ -1,5 +1,12 @@
 FROM ubuntu:focal-20231211
 
+# 设置环境变量
+ENV http_proxy=http://10.229.18.27:8412
+ENV https_proxy=http://10.229.18.27:8412
+
+RUN git clone https://github.com/bytedance/SandboxFusion.git && \
+    cp -R SandboxFusion/scripts .
+
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y curl npm git nano wget vim unzip sudo cgroup-tools iproute2 iptables \
     # iverilog build deps
@@ -9,7 +16,7 @@ RUN apt-get update && apt-get install -y curl npm git nano wget vim unzip sudo c
     && mkdir -p /workspace/download
 
 # python 3.11 & poetry
-COPY ./scripts/install-miniconda.sh ./scripts/install-miniconda.sh
+# COPY ./scripts/install-miniconda.sh ./scripts/install-miniconda.sh
 RUN bash ./scripts/install-miniconda.sh 3.11 us
 ENV PATH="/root/miniconda3/bin:${PATH}"
 RUN curl -sSL https://install.python-poetry.org | POETRY_VERSION=1.7.0 python3 -
@@ -38,7 +45,7 @@ ENV PATH=/usr/bin/openssl:$PATH
 # jdk 21
 RUN curl -o /workspace/download/jdk.tar.gz -SL https://download.oracle.com/java/21/latest/jdk-21_linux-x64_bin.tar.gz \
     && mkdir /usr/java && tar -zxf /workspace/download/jdk.tar.gz -C /usr/java && rm /workspace/download/jdk.tar.gz \
-    && java_path=`ls /usr/java/${path}` && echo "export JAVA_HOME=/usr/java/${java_path}" >> ~/.profile
+    && java_path=$(find /usr/java -mindepth 1 -maxdepth 1 -type d) && echo "export JAVA_HOME=${java_path}" >> ~/.profile
 
 # dotnet 8.0
 RUN wget https://packages.microsoft.com/config/ubuntu/20.04/packages-microsoft-prod.deb -O packages-microsoft-prod.deb \
@@ -46,15 +53,15 @@ RUN wget https://packages.microsoft.com/config/ubuntu/20.04/packages-microsoft-p
     && apt-get update \
     && apt-get install -y dotnet-sdk-8.0
 
-# php 7.4.3
-RUN apt-get install -y php-cli=2:7.4+75
+# php (use system default version)
+RUN apt-get update && apt-get install -y php-cli
 
 # rust
 RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain 1.76.0
 ENV PATH="/root/.cargo/bin:${PATH}"
 
-# R, lua, ruby, julia, perl, scala
-RUN apt-get install -y r-base lua5.2 luarocks ruby-full julia scala \
+# R, lua, ruby, perl, scala
+RUN apt-get install -y r-base lua5.2 lua5.2-dev luarocks ruby-full scala \
     && luarocks install luaunit \
     && PERL_MM_USE_DEFAULT=1 cpan Test::Deep Data::Compare
 
@@ -70,17 +77,17 @@ RUN curl -o /tmp/kotlin-compiler.zip -SL https://github.com/JetBrains/kotlin/rel
     && rm -f /tmp/kotlin-compiler.zip
 ENV PATH=/usr/local/kotlin/kotlinc/bin:$PATH
 
-# iverilog && verilog-eval (TODO: remove verilog-eval)
-RUN cd /workspace \
-    && git clone https://github.com/steveicarus/iverilog.git && cd iverilog \
-    && git checkout 01441687235135d1c12eeef920f75d97995da333 \
-    && sh ./autoconf.sh && ./configure && make -j4 \
-    && make install \
-    && cd /workspace \
-    && git clone https://github.com/NVlabs/verilog-eval \
-    && cd verilog-eval && git checkout 4b9b16e92f1d9cc520afbfa3ecd5a2f20a350fd5 \
-    && sed -i '79d;112d' ./verilog_eval/execution.py \
-    && cd ../ && pip install -e verilog-eval
+# # iverilog && verilog-eval (TODO: remove verilog-eval)
+# RUN cd /workspace \
+#     && git clone https://github.com/steveicarus/iverilog.git && cd iverilog \
+#     && git checkout 01441687235135d1c12eeef920f75d97995da333 \
+#     && sh ./autoconf.sh && ./configure && make -j4 \
+#     && make install \
+#     && cd /workspace \
+#     && git clone https://github.com/NVlabs/verilog-eval \
+#     && cd verilog-eval && git checkout 4b9b16e92f1d9cc520afbfa3ecd5a2f20a350fd5 \
+#     && sed -i '79d;112d' ./verilog_eval/execution.py \
+#     && cd ../ && pip install -e verilog-eval
 
 # lean 4
 RUN curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain leanprover/lean4:v4.10.0-rc2
@@ -89,17 +96,24 @@ ENV PATH=/root/.elan/bin:$PATH
 # Racket
 RUN apt-get update --allow-insecure-repositories -y && apt-get install -y racket
 
-# Swift
-RUN curl -o /workspace/download/swift.tar.gz -SL https://download.swift.org/swift-5.10.1-release/ubuntu2004/swift-5.10.1-RELEASE/swift-5.10.1-RELEASE-ubuntu20.04.tar.gz \
-    && cd /workspace/download \
-    && tar zxf swift.tar.gz \
-    && mkdir /usr/local/swift \
-    && mv swift-5.10.1-RELEASE-ubuntu20.04/usr/* /usr/local/swift \
-    && rm -f /workspace/download/swift.tar.gz
-ENV PATH=/usr/local/swift/bin:$PATH
+# # Swift
+# RUN curl -o /workspace/download/swift.tar.gz -SL https://download.swift.org/swift-5.10.1-release/ubuntu2004/swift-5.10.1-RELEASE/swift-5.10.1-RELEASE-ubuntu20.04.tar.gz \
+#     && cd /workspace/download \
+#     && tar zxf swift.tar.gz \
+#     && mkdir /usr/local/swift \
+#     && mv swift-5.10.1-RELEASE-ubuntu20.04/usr/* /usr/local/swift \
+#     && rm -f /workspace/download/swift.tar.gz
+# ENV PATH=/usr/local/swift/bin:$PATH
 
-SHELL ["sh", "-lc"]
-RUN update-alternatives --install /usr/bin/java java $JAVA_HOME/bin/java 20000 \
-    && update-alternatives --install /usr/bin/javac javac $JAVA_HOME/bin/javac 20000 \
-    && rm -r /workspace/download \
-    && env
+# SHELL ["sh", "-lc"]
+# RUN update-alternatives --install /usr/bin/java java $JAVA_HOME/bin/java 20000 \
+#     && update-alternatives --install /usr/bin/javac javac $JAVA_HOME/bin/javac 20000 \
+#     && rm -r /workspace/download \
+#     && env
+RUN  env
+
+RUN echo "hadoop-djst-algoplat:x:1:0:99999:7:::" >> /etc/shadow && \
+    echo "hadoop-ai-search:x:1:0:99999:7:::" >> /etc/shadow
+
+ENV http_proxy=
+ENV https_proxy=
